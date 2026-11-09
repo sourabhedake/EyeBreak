@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /**
@@ -581,7 +582,7 @@ struct BreakScreenView: View {
      */
     private var cornerCredit: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            Link(destination: AppSignature.repository) {
+            Button(action: contribute) {
                 Text("Contribute")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(contributeIsHovering ? 0.95 : 0.62))
@@ -590,10 +591,31 @@ struct BreakScreenView: View {
             .buttonStyle(.plain)
             .onHover { hovering in
                 contributeIsHovering = hovering
+                if hovering {
+                    NSCursor.pointingHand.push()
+                } else {
+                    NSCursor.pop()
+                }
             }
             .help(AppSignature.repository.absoluteString)
             .accessibilityLabel("Contribute")
+            .accessibilityHint("Opens the repository and skips this break")
             signature
+        }
+    }
+
+    /**
+     * @brief Ends this rest the same way Skip does, then opens the repository in front.
+     */
+    private func contribute() {
+        if contributeIsHovering {
+            NSCursor.pop()
+            contributeIsHovering = false
+        }
+        onSkip()
+        let repository = AppSignature.repository
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            NSWorkspace.shared.open(repository)
         }
     }
 
