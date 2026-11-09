@@ -56,6 +56,9 @@ enum BreakTiming {
 enum AppSignature {
     /// @brief Stage name drawn at the bottom right of each rest screen.
     static let credit = "By CortexRipper"
+
+    /// @brief Repository opened by the Contribute link on the rest screen.
+    static let repository = URL(string: "https://git.pubmatic.com/sourabh-edake/EyeBreak")!
 }
 
 /**

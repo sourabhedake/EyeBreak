@@ -23,7 +23,7 @@ The app has no Dock icon. Look for the eye in the menu bar. The first launch tur
 
 The screen says **Pause your work** and **Have a healthy break**. A stopwatch counts up to one minute. Under it: **Drink water · Take a walk**, and a reminder to look far away from the screen.
 
-**Skip** is at the bottom left. Escape skips too. **By CortexRipper** is at the bottom right. When the minute ends, a short sound plays and the screen says you can look back.
+**Skip** is at the bottom left. Escape skips too. **By CortexRipper** is at the bottom right, with a small **Contribute** link above it that opens [the repository](https://git.pubmatic.com/sourabh-edake/EyeBreak). When the minute ends, a short sound plays and the screen says you can look back.
 
 Every connected display gets the same scene. A display plugged in during the minute is covered as well.
 

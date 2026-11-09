@@ -408,6 +408,9 @@ struct BreakScreenView: View {
     /// @brief True while the pointer is over Skip.
     @State private var skipIsHovering = false
 
+    /// @brief True while the pointer is over Contribute.
+    @State private var contributeIsHovering = false
+
     /// @brief System setting that freezes decorative motion.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -426,11 +429,10 @@ struct BreakScreenView: View {
                 .padding(.leading, 36)
                 .padding(.bottom, 36)
 
-            signature
+            cornerCredit
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .padding(.trailing, 36)
                 .padding(.bottom, 36)
-                .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: reportsCompletion) {
@@ -575,7 +577,28 @@ struct BreakScreenView: View {
     }
 
     /**
-     * @brief Stage-name signature anchored to the bottom-right of the screen.
+     * @brief Contribute link and stage name, anchored to the bottom-right of the screen.
+     */
+    private var cornerCredit: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Link(destination: AppSignature.repository) {
+                Text("Contribute")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(contributeIsHovering ? 0.95 : 0.62))
+                    .underline(contributeIsHovering)
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                contributeIsHovering = hovering
+            }
+            .help(AppSignature.repository.absoluteString)
+            .accessibilityLabel("Contribute")
+            signature
+        }
+    }
+
+    /**
+     * @brief Stage-name signature under the Contribute link.
      */
     private var signature: some View {
         Text(AppSignature.credit)
@@ -584,5 +607,6 @@ struct BreakScreenView: View {
             .foregroundStyle(.white.opacity(0.84))
             .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
             .accessibilityLabel(AppSignature.credit)
+            .allowsHitTesting(false)
     }
 }
