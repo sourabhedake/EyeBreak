@@ -23,11 +23,14 @@ SOURCES=(
   "$ROOT/Sources/AppDelegate.swift"
   "$ROOT/Sources/BreakTiming.swift"
   "$ROOT/Sources/ScreenState.swift"
+  "$ROOT/Sources/MeetingState.swift"
+  "$ROOT/Sources/BreakStats.swift"
   "$ROOT/Sources/LaunchAtLoginManager.swift"
   "$ROOT/Sources/BreakCoordinator.swift"
   "$ROOT/Sources/BreakOverlayController.swift"
   "$ROOT/Sources/BreakScreenView.swift"
   "$ROOT/Sources/MenuBarController.swift"
+  "$ROOT/Sources/UpdateManager.swift"
 )
 
 if ! security find-identity -v -p codesigning | grep -F "$SIGN_IDENTITY" >/dev/null; then
@@ -48,6 +51,8 @@ compile_slice() {
     -framework SwiftUI \
     -framework ServiceManagement \
     -framework CoreGraphics \
+    -framework CoreAudio \
+    -framework CoreMediaIO \
     -o "$output" \
     "${SOURCES[@]}"
 }

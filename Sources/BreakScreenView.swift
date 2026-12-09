@@ -388,7 +388,144 @@ private struct MilkyWayView: View {
 }
 
 /**
- * @brief Full-screen eye break: Milky Way, a one-minute stopwatch, and Skip.
+ * @brief Which count a column stands for.
+ */
+private enum TallyKind {
+    /// @brief The stopwatch finished.
+    case completed
+    /// @brief The rest was skipped.
+    case skipped
+    /// @brief The rest was snoozed.
+    case snoozed
+
+    /// @brief Word under the number.
+    var label: String {
+        switch self {
+        case .completed: return "Done"
+        case .skipped: return "Skipped"
+        case .snoozed: return "Snoozed"
+        }
+    }
+
+    /// @brief Symbol shown above the number.
+    var symbol: String {
+        switch self {
+        case .completed: return "checkmark"
+        case .skipped: return "xmark"
+        case .snoozed: return "clock"
+        }
+    }
+}
+
+/**
+ * @brief A drawing that sits beside a creative-thinking prompt.
+ */
+private enum ThoughtMark {
+    /// @brief A horizon and a body above it.
+    case horizon
+    /// @brief Two bodies, one filled and one open.
+    case opposite
+    /// @brief Three steps rising.
+    case path
+    /// @brief An open ring.
+    case question
+    /// @brief Two arcs chasing each other.
+    case swap
+    /// @brief A short clock slice.
+    case later
+    /// @brief Two overlapping rings.
+    case someone
+    /// @brief A small frame.
+    case frame
+}
+
+/**
+ * @brief One creative-thinking module: a name, a single thought, and a drawing.
+ */
+private struct ThoughtModule {
+    /// @brief Short name drawn above the thought.
+    let name: String
+
+    /// @brief The one line to consider during the rest.
+    let thought: String
+
+    /// @brief Drawing shown beside the thought.
+    let mark: ThoughtMark
+
+    /// @brief The set a rest chooses from. Every display in one rest shows the same module.
+    static let catalog: [ThoughtModule] = [
+        ThoughtModule(name: "Horizon", thought: "Picture the answer from across the room.", mark: .horizon),
+        ThoughtModule(name: "Opposite", thought: "Flip the idea and see what remains.", mark: .opposite),
+        ThoughtModule(name: "Walk", thought: "Carry one question out of the chair.", mark: .path),
+        ThoughtModule(name: "Unasked", thought: "What have you not asked yet?", mark: .question),
+        ThoughtModule(name: "Ten minutes", thought: "What would you try if it took ten minutes?", mark: .swap),
+        ThoughtModule(name: "Later", thought: "Name the part that can wait.", mark: .later),
+        ThoughtModule(name: "Someone else", thought: "Who would see this differently?", mark: .someone),
+        ThoughtModule(name: "Picture", thought: "Trade the stuck piece for an image.", mark: .frame)
+    ]
+}
+
+/**
+ * @brief Draws the mark for a creative-thinking module.
+ */
+private struct ThoughtMarkView: View {
+    /// @brief Which drawing to paint.
+    let mark: ThoughtMark
+
+    var body: some View {
+        Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 3, dy: 3)
+            let color = Color.white.opacity(0.88)
+            switch mark {
+            case .horizon:
+                var line = Path()
+                line.move(to: CGPoint(x: rect.minX, y: rect.maxY - 4))
+                line.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 4))
+                context.stroke(line, with: .color(color), lineWidth: 1.4)
+                context.fill(Path(ellipseIn: CGRect(x: rect.midX - 5, y: rect.minY + 2, width: 10, height: 10)), with: .color(color))
+            case .opposite:
+                context.fill(Path(ellipseIn: CGRect(x: rect.minX, y: rect.midY - 6, width: 12, height: 12)), with: .color(color))
+                context.stroke(Path(ellipseIn: CGRect(x: rect.maxX - 12, y: rect.midY - 6, width: 12, height: 12)), with: .color(color), lineWidth: 1.4)
+            case .path:
+                for step in 0..<3 {
+                    let dot = CGRect(x: rect.minX + CGFloat(step) * 9, y: rect.maxY - 8 - CGFloat(step) * 8, width: 6, height: 6)
+                    context.fill(Path(ellipseIn: dot), with: .color(color))
+                }
+            case .question:
+                context.stroke(
+                    Path(ellipseIn: rect.insetBy(dx: 4, dy: 4)),
+                    with: .color(color),
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [10, 4])
+                )
+            case .swap:
+                context.stroke(
+                    Path(ellipseIn: rect.insetBy(dx: 2, dy: 2).offsetBy(dx: -2, dy: 0)),
+                    with: .color(color),
+                    style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
+                )
+                context.stroke(
+                    Path(ellipseIn: rect.insetBy(dx: 6, dy: 6).offsetBy(dx: 3, dy: 0)),
+                    with: .color(color.opacity(0.55)),
+                    style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
+                )
+            case .later:
+                context.stroke(Path(ellipseIn: rect.insetBy(dx: 3, dy: 3)), with: .color(color.opacity(0.35)), lineWidth: 1.2)
+                var slice = Path()
+                slice.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: min(rect.width, rect.height) / 2 - 3, startAngle: .degrees(-90), endAngle: .degrees(20), clockwise: false)
+                context.stroke(slice, with: .color(color), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+            case .someone:
+                context.stroke(Path(ellipseIn: rect.insetBy(dx: 6, dy: 4).offsetBy(dx: -4, dy: 0)), with: .color(color), lineWidth: 1.4)
+                context.stroke(Path(ellipseIn: rect.insetBy(dx: 6, dy: 4).offsetBy(dx: 4, dy: 0)), with: .color(color.opacity(0.7)), lineWidth: 1.4)
+            case .frame:
+                context.stroke(Path(roundedRect: rect.insetBy(dx: 4, dy: 6), cornerRadius: 3), with: .color(color), lineWidth: 1.4)
+                context.fill(Path(ellipseIn: CGRect(x: rect.midX - 2.5, y: rect.midY - 2.5, width: 5, height: 5)), with: .color(color))
+            }
+        }
+    }
+}
+
+/**
+ * @brief Full-screen eye break: Milky Way, a stopwatch, Skip, and Snooze.
  */
 struct BreakScreenView: View {
     /// @brief Moment the stopwatch started. Shared by every display.
@@ -397,17 +534,35 @@ struct BreakScreenView: View {
     /// @brief Stopwatch length, in seconds.
     let duration: TimeInterval
 
+    /// @brief Which copy and stopwatch label to show.
+    let style: RestStyle
+
+    /// @brief Today's counts, drawn as marks at the top of the screen.
+    let today: DayTally
+
+    /// @brief This week's counts, drawn beside today's marks.
+    let week: DayTally
+
     /// @brief When true, this view tells the controller the rest is over.
     let reportsCompletion: Bool
 
     /// @brief Called when the user skips the rest.
     let onSkip: () -> Void
 
+    /// @brief Called when the user snoozes for this many seconds.
+    let onSnooze: (TimeInterval) -> Void
+
     /// @brief Called after the stopwatch and the short closing hold.
     let onComplete: () -> Void
 
     /// @brief True while the pointer is over Skip.
     @State private var skipIsHovering = false
+
+    /// @brief True while the pointer is over the 5 minute snooze.
+    @State private var snoozeShortHovering = false
+
+    /// @brief True while the pointer is over the 10 minute snooze.
+    @State private var snoozeLongHovering = false
 
     /// @brief True while the pointer is over Contribute.
     @State private var contributeIsHovering = false
@@ -421,11 +576,21 @@ struct BreakScreenView: View {
 
             TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                 let elapsed = min(duration, max(0, timeline.date.timeIntervalSince(startedAt)))
+                let remaining = max(0, duration - elapsed)
                 let finished = elapsed >= duration - 0.05
-                restCard(elapsed: elapsed, finished: finished)
+                restCard(remaining: remaining, finished: finished)
             }
 
-            skipButton
+            topModules
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 26)
+
+            versionLabel
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.top, 16)
+                .padding(.trailing, 22)
+
+            actionRow
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(.leading, 36)
                 .padding(.bottom, 36)
@@ -457,34 +622,34 @@ struct BreakScreenView: View {
     }
 
     /**
-     * @brief Center card with the pause message and the stopwatch.
-     * @param elapsed Seconds the stopwatch has been running.
+     * @brief Center card with the pause message and the countdown.
+     * @param remaining Seconds left on the rest.
      * @param finished True once the minute is complete.
      * @return The centered card.
      */
-    private func restCard(elapsed: TimeInterval, finished: Bool) -> some View {
+    private func restCard(remaining: TimeInterval, finished: Bool) -> some View {
         VStack(spacing: 22) {
             Text("PAUSE YOUR WORK")
                 .font(.system(size: 15, weight: .semibold))
                 .tracking(4.5)
                 .foregroundStyle(.white.opacity(0.72))
 
-            Text(finished ? "You can look back" : "Have a healthy break")
+            Text(finished ? "You can look back" : headline)
                 .font(.system(size: 40, weight: .light))
                 .foregroundStyle(.white)
 
-            stopwatch(elapsed: elapsed)
+            stopwatch(remaining: remaining)
 
             if finished {
-                Text("The minute is over")
+                Text(finishedDetail)
                     .font(.system(size: 16, weight: .regular))
                     .foregroundStyle(.white.opacity(0.72))
             } else {
                 VStack(spacing: 8) {
-                    Text("Drink water  ·  Take a walk")
+                    Text(style == .twentyTwentyTwenty ? "Have a healthy break" : "Drink water  ·  Take a walk")
                         .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(.white.opacity(0.9))
-                    Text("Look far away from the screen")
+                    Text(style == .twentyTwentyTwenty ? "Drink water  ·  Then look back" : "Look far away from the screen")
                         .font(.system(size: 15, weight: .regular))
                         .foregroundStyle(.white.opacity(0.62))
                 }
@@ -506,13 +671,13 @@ struct BreakScreenView: View {
     }
 
     /**
-     * @brief Count-up stopwatch that fills a ring until one minute.
-     * @param elapsed Seconds already counted, clamped by the caller.
+     * @brief Countdown that empties a ring as the rest runs out.
+     * @param remaining Seconds left, clamped by the caller.
      * @return The ring and the digits.
      */
-    private func stopwatch(elapsed: TimeInterval) -> some View {
-        let progress = duration > 0 ? elapsed / duration : 1
-        let shown = Int(elapsed.rounded(.down))
+    private func stopwatch(remaining: TimeInterval) -> some View {
+        let progress = duration > 0 ? remaining / duration : 0
+        let shown = Int(remaining.rounded(.up))
         let minutes = shown / 60
         let seconds = shown % 60
         return ZStack {
@@ -530,7 +695,7 @@ struct BreakScreenView: View {
                     .font(.system(size: 72, weight: .thin, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
-                Text("of 01:00")
+                Text(durationLabel)
                     .font(.system(size: 13, weight: .medium))
                     .tracking(1.5)
                     .foregroundStyle(.white.opacity(0.55))
@@ -539,12 +704,198 @@ struct BreakScreenView: View {
         .frame(width: 230, height: 230)
         .padding(.vertical, 6)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Stopwatch")
-        .accessibilityValue(String(format: "%d minutes %d seconds of 1 minute", minutes, seconds))
+        .accessibilityLabel("Countdown")
+        .accessibilityValue(String(format: "%d minutes %d seconds remaining, %@", minutes, seconds, durationLabel))
     }
 
     /**
-     * @brief Skip control anchored by the parent to the bottom-left of the screen.
+     * @brief Main line in the card. 20-20-20 asks you to look away.
+     */
+    private var headline: String {
+        style == .twentyTwentyTwenty ? "Look 20 feet away" : "Have a healthy break"
+    }
+
+    /**
+     * @brief Line under the stopwatch once the rest is over.
+     */
+    private var finishedDetail: String {
+        if style == .twentyTwentyTwenty {
+            return "The twenty seconds are over"
+        }
+        let total = max(1, Int(duration.rounded()))
+        if total < 60 {
+            return "The \(total) seconds are over"
+        }
+        if total == 60 {
+            return "The minute is over"
+        }
+        let minutes = total / 60
+        return minutes == 1 ? "The minute is over" : "The \(minutes) minutes are over"
+    }
+
+    /**
+     * @brief Stopwatch caption, such as "of 01:00" or "of 00:20".
+     */
+    private var durationLabel: String {
+        let total = max(0, Int(duration.rounded()))
+        return String(format: "of %02d:%02d", total / 60, total % 60)
+    }
+
+    /**
+     * @brief Marketing version shown at the top right of the rest screen.
+     */
+    private var appVersion: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        guard !short.isEmpty else {
+            return ""
+        }
+        return short.hasPrefix("v") ? short : "v\(short)"
+    }
+
+    /**
+     * @brief Small version label anchored to the top-right of the screen.
+     */
+    private var versionLabel: some View {
+        Text(appVersion)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.55))
+            .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
+            .accessibilityLabel("Version \(appVersion)")
+            .allowsHitTesting(false)
+    }
+
+    /**
+     * @brief The thinking prompt chosen for this rest. Every display shares it.
+     */
+    private var thought: ThoughtModule {
+        let index = abs(Int(startedAt.timeIntervalSince1970)) % ThoughtModule.catalog.count
+        return ThoughtModule.catalog[index]
+    }
+
+    /**
+     * @brief Visual counts and one creative-thinking module, along the top of the screen.
+     */
+    private var topModules: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                tallyModule(title: "Today", tally: today)
+                tallyModule(title: "Week", tally: week)
+            }
+            thoughtModule(thought)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /**
+     * @brief Today or Week, with Done, Skipped, and Snoozed labeled under their numbers.
+     * @param title Today or Week.
+     * @param tally Counts to show.
+     * @return The module.
+     */
+    private func tallyModule(title: String, tally: DayTally) -> some View {
+        VStack(spacing: 8) {
+            Text(title.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(1.8)
+                .foregroundStyle(.white.opacity(0.5))
+            HStack(spacing: 14) {
+                tallyColumn(.completed, count: tally.completed)
+                tallyColumn(.skipped, count: tally.skipped)
+                tallyColumn(.snoozed, count: tally.snoozed)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background { modulePlate }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(BreakStats.line(title: title, tally: tally))
+    }
+
+    /**
+     * @brief One labeled count: a symbol, the number, and the word for what it means.
+     * @param kind Done, skipped, or snoozed.
+     * @param count How many times it happened.
+     * @return The column.
+     */
+    private func tallyColumn(_ kind: TallyKind, count: Int) -> some View {
+        let quiet = count == 0
+        return VStack(spacing: 2) {
+            Image(systemName: kind.symbol)
+                .font(.system(size: 12, weight: .semibold))
+            Text("\(count)")
+                .font(.system(size: 18, weight: .medium, design: .rounded))
+                .monospacedDigit()
+            Text(kind.label)
+                .font(.system(size: 10, weight: .medium))
+        }
+        .foregroundStyle(.white.opacity(quiet ? 0.38 : 0.92))
+        .frame(minWidth: 52)
+        .accessibilityLabel("\(count) \(kind.label)")
+    }
+
+    /**
+     * @brief The creative-thinking module for this rest.
+     * @param module Prompt and drawing to show.
+     * @return The module.
+     */
+    private func thoughtModule(_ module: ThoughtModule) -> some View {
+        HStack(spacing: 12) {
+            ThoughtMarkView(mark: module.mark)
+                .frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(module.name.uppercased())
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.8)
+                    .foregroundStyle(.white.opacity(0.46))
+                Text(module.thought)
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 460)
+        .background { modulePlate }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(module.name). \(module.thought)")
+    }
+
+    /**
+     * @brief Shared glass plate behind a top module.
+     */
+    private var modulePlate: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(.black.opacity(0.32))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+            }
+    }
+
+    /**
+     * @brief Skip and the two snooze controls, anchored to the bottom-left of the screen.
+     */
+    private var actionRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            skipButton
+            snoozeButton(
+                title: "5 min",
+                seconds: BreakTiming.snoozeShort,
+                hovering: snoozeShortHovering,
+                setHovering: { snoozeShortHovering = $0 }
+            )
+            snoozeButton(
+                title: "10 min",
+                seconds: BreakTiming.snoozeLong,
+                hovering: snoozeLongHovering,
+                setHovering: { snoozeLongHovering = $0 }
+            )
+        }
+    }
+
+    /**
+     * @brief Skip control.
      */
     private var skipButton: some View {
         Button(action: onSkip) {
@@ -575,6 +926,45 @@ struct BreakScreenView: View {
         }
         .accessibilityLabel("Skip eye break")
         .help("Skip this break")
+    }
+
+    /**
+     * @brief One snooze control.
+     * @param title Short label, such as "5 min".
+     * @param seconds How long the next rest waits.
+     * @param hovering True while the pointer is over this control.
+     * @param setHovering Updates the hover flag.
+     * @return The button.
+     */
+    private func snoozeButton(
+        title: String,
+        seconds: TimeInterval,
+        hovering: Bool,
+        setHovering: @escaping (Bool) -> Void
+    ) -> some View {
+        Button {
+            onSnooze(seconds)
+        } label: {
+            Text(title)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white.opacity(hovering ? 1 : 0.88))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(
+                    .white.opacity(hovering ? 0.20 : 0.12),
+                    in: Capsule()
+                )
+                .overlay {
+                    Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            setHovering(hovering)
+        }
+        .accessibilityLabel("Snooze \(title)")
+        .help("Close this break and ask again in \(title)")
     }
 
     /**

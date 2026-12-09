@@ -44,19 +44,34 @@ final class BreakOverlayController {
     /// @brief Stopwatch length for the rest that is on screen, in seconds.
     private var breakDuration: TimeInterval = BreakTiming.breakDuration
 
+    /// @brief Copy and stopwatch style for the rest that is on screen.
+    private var restStyle: RestStyle = .standard
+
+    /// @brief Today's counts, drawn on every display.
+    private var todayTally = DayTally()
+
+    /// @brief This week's counts, drawn on every display.
+    private var weekTally = DayTally()
+
     /// @brief The app that was in front before the break, so focus can return.
     private var previousApp: NSRunningApplication?
 
     /**
      * @brief Covers every display with the rest scene.
      * @param duration Stopwatch length, in seconds.
+     * @param style Which rest copy to show.
+     * @param today Today's counts.
+     * @param week This week's counts.
      */
-    func present(duration: TimeInterval) {
+    func present(duration: TimeInterval, style: RestStyle, today: DayTally, week: DayTally) {
         closePanels()
         didFinish = false
         previousApp = NSWorkspace.shared.frontmostApplication
         breakStartedAt = Date()
         breakDuration = duration
+        restStyle = style
+        todayTally = today
+        weekTally = week
         guard !NSScreen.screens.isEmpty else {
             finish(.skipped)
             return
@@ -68,8 +83,8 @@ final class BreakOverlayController {
         observeScreens()
         NSSound(named: "Tink")?.play()
 
-        NSApp.activate()
         coverConnectedScreens(animated: true)
+        claimKeyboardFocus()
         scheduleRefit()
     }
 
@@ -93,6 +108,9 @@ final class BreakOverlayController {
                 on: screen,
                 startedAt: breakStartedAt,
                 duration: breakDuration,
+                style: restStyle,
+                today: todayTally,
+                week: weekTally,
                 reportsCompletion: false
             )
             covers[id] = window
@@ -101,10 +119,14 @@ final class BreakOverlayController {
             guard animated else {
                 continue
             }
-            NSAnimationContext.runAnimationGroup { context in
+            NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.45
                 window.animator().alphaValue = 1
-            }
+            }, completionHandler: { [weak self] in
+                Task { @MainActor in
+                    self?.claimKeyboardFocus()
+                }
+            })
         }
 
         let removed = covers.keys.filter { !seen.contains($0) }
@@ -114,11 +136,32 @@ final class BreakOverlayController {
             covers.removeValue(forKey: id)
         }
 
-        if let active = activeScreen(among: screens), let id = displayID(of: active) {
-            covers[id]?.makeKey()
-        }
+        claimKeyboardFocus()
         let frames = screens.map { "\($0.frame)" }.joined(separator: ", ")
         eyeLog("covering \(seen.count) display(s): \(frames)")
+    }
+
+    /**
+     * @brief Makes Eye Break the active app and the rest window the key window.
+     *
+     * Without this, Escape and the Skip control wait until the user clicks the cover,
+     * because a menu-bar agent does not keep keyboard focus by default.
+     */
+    private func claimKeyboardFocus() {
+        guard !didFinish, !covers.isEmpty else {
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let screens = NSScreen.screens
+        let target = activeScreen(among: screens).flatMap { displayID(of: $0) }.flatMap { covers[$0] }
+            ?? covers.values.first
+        guard let target else {
+            return
+        }
+        target.makeKeyAndOrderFront(nil)
+        if let content = target.contentView {
+            target.makeFirstResponder(content)
+        }
     }
 
     /**
@@ -134,6 +177,7 @@ final class BreakOverlayController {
                 return
             }
             self.refitWindows()
+            self.claimKeyboardFocus()
         }
     }
 
@@ -228,6 +272,9 @@ final class BreakOverlayController {
      * @param screen Display to cover.
      * @param startedAt Shared stopwatch start, so every display shows the same time.
      * @param duration Stopwatch length, in seconds.
+     * @param style Which rest copy to show.
+     * @param today Today's counts.
+     * @param week This week's counts.
      * @param reportsCompletion When true, this display tells the controller the minute is over.
      * @return A window that is not yet on screen.
      */
@@ -235,6 +282,9 @@ final class BreakOverlayController {
         on screen: NSScreen,
         startedAt: Date,
         duration: TimeInterval,
+        style: RestStyle,
+        today: DayTally,
+        week: DayTally,
         reportsCompletion: Bool
     ) -> NSWindow {
         let panel = KeyableWindow(
@@ -259,9 +309,15 @@ final class BreakOverlayController {
         let view = BreakScreenView(
             startedAt: startedAt,
             duration: duration,
+            style: style,
+            today: today,
+            week: week,
             reportsCompletion: reportsCompletion,
             onSkip: { [weak self] in
                 self?.finish(.skipped)
+            },
+            onSnooze: { [weak self] seconds in
+                self?.finish(.snoozed(seconds))
             },
             onComplete: { [weak self] in
                 self?.finish(.completed)
@@ -291,6 +347,9 @@ final class BreakOverlayController {
 
     /**
      * @brief Turns the Escape key into Skip while the break is up.
+     *
+     * A local monitor only sees keys after the rest window is key, which
+     * `claimKeyboardFocus()` arranges as soon as the cover appears.
      */
     private func installEscapeMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in

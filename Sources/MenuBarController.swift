@@ -8,21 +8,62 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     /// @brief Scheduler controlled by the menu.
     private let coordinator: BreakCoordinator
 
+    /// @brief Update check shown from the menu.
+    private let updates: UpdateManager
+
     /// @brief Icon shown on the system menu bar.
     private let statusItem: NSStatusItem
 
     /// @brief Refreshes the tooltip while a break is counting down off screen.
     private var tooltipTimer: Timer?
 
+    /// @brief Menu-bar rank. The default is 1000. A higher rank sits further right and is hidden later.
+    private static let menuBarPriority: Int64 = 2500
+
+    /// @brief Rank used when the menu bar runs out of room. Higher values stay on screen longer.
+    private static let overflowPriority: Int32 = 2000
+
     /**
      * @brief Creates the status item and keeps it for the life of the app.
      * @param coordinator Schedule the menu reads and updates.
+     * @param updates Update check opened from the menu.
      */
-    init(coordinator: BreakCoordinator) {
+    init(coordinator: BreakCoordinator, updates: UpdateManager) {
         self.coordinator = coordinator
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        self.updates = updates
+        statusItem = Self.makeStatusItem()
         super.init()
         configureStatusItem()
+    }
+
+    /**
+     * @brief Creates the menu-bar icon toward the right, so a crowded bar hides it later.
+     * @return The status item to keep for the life of the app.
+     */
+    private static func makeStatusItem() -> NSStatusItem {
+        let bar = NSStatusBar.system
+        let selector = NSSelectorFromString("_statusItemWithLength:withPriority:")
+        let item: NSStatusItem
+        if bar.responds(to: selector) {
+            typealias Create = @convention(c) (AnyObject, Selector, Double, Int64) -> NSStatusItem
+            let imp = unsafeBitCast(bar.method(for: selector), to: Create.self)
+            item = imp(bar, selector, Double(NSStatusItem.squareLength), menuBarPriority)
+        } else {
+            item = bar.statusItem(withLength: NSStatusItem.squareLength)
+        }
+        item.autosaveName = "EyeBreak"
+        item.isVisible = true
+        let clear = NSSelectorFromString("_clearAutosavedPreferredPosition")
+        if item.responds(to: clear) {
+            item.perform(clear)
+        }
+        let overflow = NSSelectorFromString("_setOverflowSpecifierPriority:")
+        if item.responds(to: overflow) {
+            typealias SetOverflow = @convention(c) (AnyObject, Selector, Int32) -> Void
+            let imp = unsafeBitCast(item.method(for: overflow), to: SetOverflow.self)
+            imp(item, overflow, overflowPriority)
+        }
+        return item
     }
 
     /**
@@ -81,12 +122,29 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         takeBreak.target = self
         menu.addItem(takeBreak)
 
+        let snooze = NSMenuItem(title: "Snooze", action: nil, keyEquivalent: "")
+        snooze.submenu = snoozeMenu()
+        menu.addItem(snooze)
+
         menu.addItem(.separator())
 
         let everyTitle = intervalTitle(seconds: coordinator.intervalSeconds)
         let every = NSMenuItem(title: everyTitle, action: nil, keyEquivalent: "")
         every.submenu = intervalMenu()
         menu.addItem(every)
+
+        let duration = NSMenuItem(title: breakDurationTitle(), action: nil, keyEquivalent: "")
+        duration.submenu = breakDurationMenu()
+        menu.addItem(duration)
+
+        let twenty = NSMenuItem(
+            title: "20-20-20",
+            action: #selector(toggleTwenty(_:)),
+            keyEquivalent: ""
+        )
+        twenty.target = self
+        twenty.state = coordinator.usesTwentyTwentyTwenty ? .on : .off
+        menu.addItem(twenty)
 
         let login = NSMenuItem(
             title: LaunchAtLoginManager.requiresApproval ? "Start at Login…" : "Start at Login",
@@ -106,6 +164,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(pause)
 
         menu.addItem(.separator())
+
+        let update = NSMenuItem(
+            title: "Check for Updates…",
+            action: #selector(checkForUpdates(_:)),
+            keyEquivalent: ""
+        )
+        update.target = self
+        menu.addItem(update)
 
         let quit = NSMenuItem(
             title: "Quit Eye Break",
@@ -153,6 +219,92 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     /**
+     * @brief Builds the rest-length submenu.
+     * @return Presets from five seconds to five minutes.
+     */
+    private func breakDurationMenu() -> NSMenu {
+        let menu = NSMenu()
+        let current = coordinator.breakDuration
+        for preset in BreakTiming.breakDurationPresets {
+            let item = NSMenuItem(
+                title: preset.title,
+                action: #selector(selectBreakDuration(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = NSNumber(value: preset.seconds)
+            item.state = preset.seconds == current ? .on : .off
+            menu.addItem(item)
+        }
+        if coordinator.usesTwentyTwentyTwenty {
+            let twenty = NSMenuItem(
+                title: "20 seconds",
+                action: nil,
+                keyEquivalent: ""
+            )
+            twenty.state = .on
+            twenty.isEnabled = false
+            menu.insertItem(twenty, at: 0)
+            menu.insertItem(.separator(), at: 1)
+            for item in menu.items where item.action != nil {
+                item.state = .off
+            }
+        }
+        return menu
+    }
+
+    /**
+     * @brief Menu title for the current rest length.
+     * @return A label such as "Break for 1 minute".
+     */
+    private func breakDurationTitle() -> String {
+        let seconds = coordinator.breakDuration
+        if coordinator.usesTwentyTwentyTwenty {
+            return "Break for 20 seconds"
+        }
+        if let preset = BreakTiming.breakDurationPresets.first(where: { $0.seconds == seconds }) {
+            return "Break for \(preset.title)"
+        }
+        return "Break for \(Self.formatDuration(seconds: Int(seconds)))"
+    }
+
+    /**
+     * @brief Formats a rest length for a menu title that has no matching preset.
+     * @param seconds Whole seconds to format.
+     * @return A short phrase such as "45 seconds" or "3 minutes".
+     */
+    private static func formatDuration(seconds: Int) -> String {
+        if seconds < 60 {
+            return "\(seconds) seconds"
+        }
+        let minutes = seconds / 60
+        return minutes == 1 ? "1 minute" : "\(minutes) minutes"
+    }
+
+    /**
+     * @brief Builds the snooze submenu.
+     * @return Five and ten minute choices.
+     */
+    private func snoozeMenu() -> NSMenu {
+        let menu = NSMenu()
+        let choices: [(title: String, seconds: TimeInterval)] = [
+            ("5 minutes", BreakTiming.snoozeShort),
+            ("10 minutes", BreakTiming.snoozeLong)
+        ]
+        for choice in choices {
+            let item = NSMenuItem(
+                title: choice.title,
+                action: #selector(snooze(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = NSNumber(value: choice.seconds)
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /**
      * @brief Menu title for the current interval.
      * @param seconds Current gap between breaks.
      * @return A label such as "Every 1 hour".
@@ -174,6 +326,26 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     /**
+     * @brief Postpones the next rest.
+     * @param sender The menu item whose represented object is the delay in seconds.
+     */
+    @objc private func snooze(_ sender: NSMenuItem) {
+        guard let number = sender.representedObject as? NSNumber else {
+            return
+        }
+        coordinator.snooze(for: number.doubleValue)
+    }
+
+    /**
+     * @brief Toggles the optional 20-20-20 schedule.
+     * @param sender The menu item that was clicked.
+     */
+    @objc private func toggleTwenty(_ sender: NSMenuItem) {
+        coordinator.setTwentyTwentyTwenty(!coordinator.usesTwentyTwentyTwenty)
+        sender.state = coordinator.usesTwentyTwentyTwenty ? .on : .off
+    }
+
+    /**
      * @brief Applies a preset interval.
      * @param sender The menu item whose represented object is the interval in seconds.
      */
@@ -185,13 +357,24 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     /**
+     * @brief Applies a preset rest length.
+     * @param sender The menu item whose represented object is the duration in seconds.
+     */
+    @objc private func selectBreakDuration(_ sender: NSMenuItem) {
+        guard let number = sender.representedObject as? NSNumber else {
+            return
+        }
+        coordinator.setBreakDuration(number.doubleValue)
+    }
+
+    /**
      * @brief Asks for a custom interval in minutes.
      * @param sender The menu item that was clicked.
      */
     @objc private func customInterval(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "Minutes between breaks"
-        alert.informativeText = "Eye Break will cover the screen after this many minutes. The rest itself stays one minute."
+        alert.informativeText = "Eye Break will cover the screen after this many minutes. Change Break for to set how long the rest lasts."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
         field.stringValue = String(max(1, Int((coordinator.intervalSeconds / 60).rounded())))
         field.placeholderString = "60"
@@ -237,6 +420,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
      */
     @objc private func togglePause(_ sender: Any?) {
         coordinator.setPaused(!coordinator.isPaused)
+    }
+
+    /**
+     * @brief Checks the internal disk image and asks before installing a newer build.
+     * @param sender The menu item that was clicked.
+     */
+    @objc private func checkForUpdates(_ sender: Any?) {
+        updates.check(interactive: true)
     }
 
     /**

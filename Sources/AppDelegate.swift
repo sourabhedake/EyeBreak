@@ -35,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// @brief Menu-bar icon. Held here so the status item is not released.
     private var menuBar: MenuBarController?
 
+    /// @brief Checks the internal disk image for a newer signed build.
+    private let updates = UpdateManager()
+
     /// @brief Keeps the process from being suspended by App Nap while the Mac itself may still sleep.
     private var activityToken: NSObjectProtocol?
 
@@ -58,11 +61,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reason: "Scheduling eye breaks"
         )
 
-        let menu = MenuBarController(coordinator: coordinator)
+        let menu = MenuBarController(coordinator: coordinator, updates: updates)
         menuBar = menu
         coordinator.onScheduleChanged = { [weak self] in
             self?.menuBar?.refreshAppearance()
         }
+        updates.isBusy = { [weak coordinator] in
+            coordinator?.isPresenting == true
+        }
+        coordinator.onIdle = { [weak updates] in
+            updates?.showPendingOffer()
+        }
+        updates.start()
 
         let presentImmediately = CommandLine.arguments.contains("--break-now")
         coordinator.start(presentImmediately: presentImmediately)
